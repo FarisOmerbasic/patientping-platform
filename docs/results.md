@@ -1,0 +1,9 @@
+# Results
+
+Measured numbers for the platform. Targets are set before measuring, and a result that misses its target stays in the table with the reason. Earlier measurements are in this file's Git history.
+
+## The local cluster
+
+| Metric | Target | Result | Measured on | How it's measured |
+|---|---|---|---|---|
+| A kind cluster from `cluster/kind.yaml` | | 32 s for one control plane and two workers on Kubernetes v1.37.0 (kind v0.33.0), with the node image (1.34 GB) already on the laptop. The first run, which downloaded the image, took 2 min 34 s | 2026-12-12 | `time kind create cluster --config cluster/kind.yaml`, then `kubectl wait --for=condition=Ready nodes --all` |

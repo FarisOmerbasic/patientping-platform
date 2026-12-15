@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-nginx
+  namespace: patientping
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        # Answers and error pages say "nginx" without the version.
+        server_tokens off;
+
+        location / {
+            root /usr/share/nginx/html;
+        }
+
+        location /api/ {
+            proxy_pass http://api:8080;
+        }
+    }

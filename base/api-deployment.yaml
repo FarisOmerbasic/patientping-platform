@@ -23,6 +23,19 @@ spec:
         env:
         - name: PORT
           value: "8080"
+        - name: STORE
+          value: "mssql"
+        - name: DB_ADDR
+          value: "mssql:1433"
+        - name: DB_NAME
+          value: "patientping"
+        - name: DB_USER
+          value: "pp_app"
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db
+              key: DB_PASSWORD
         readinessProbe:
           httpGet:
             path: /readyz

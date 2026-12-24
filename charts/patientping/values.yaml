@@ -1,0 +1,8 @@
+image:
+  tag: dev
+replicas:
+  api: 2
+  web: 2
+  worker: 1
+nodePort:
+  web: 30080

@@ -1,5 +1,83 @@
 # patientping-platform
 
-PatientPing's container images on Kubernetes: a kind cluster on the laptop first, then EKS on AWS.
+[![ci](https://github.com/FarisOmerbasic/patientping-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FarisOmerbasic/patientping-platform/actions/workflows/ci.yml)
 
-The app itself, a Go API and worker with SQL Server, lives in [patientping](https://github.com/FarisOmerbasic/patientping).
+[PatientPing](https://github.com/FarisOmerbasic/patientping) on Kubernetes. The app is a Go API and a worker with SQL Server and nginx, and its code and images come from its own repository. This one holds what a cluster needs to run it: a Helm chart, SQL Server with its own disk, a local cluster with kind, and a CI job that installs all of it before a merge.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  user([Browser]) -->|"127.0.0.1:30080"| websvc[Service web<br/>NodePort]
+  subgraph ns [namespace patientping]
+    websvc --> web[web, 2 pods<br/>nginx]
+    web -->|"/api/"| apisvc[Service api]
+    apisvc --> api[api, 2 pods<br/>Go]
+    api --> db[(mssql-0<br/>SQL Server)]
+    worker[worker, 1 pod] --> db
+    hooks[Jobs db-init, migrate<br/>before every release] --> db
+  end
+```
+
+1. nginx serves the page and passes `/api/` to the Service `api`, which sends each request to a ready API pod.
+2. The API and the worker log in to SQL Server as `pp_app`, a login that can only read and write data.
+3. SQL Server is a StatefulSet, so its pod always comes back with the same name and the same disk. It lives outside the chart, so no release of the app touches the data.
+4. Two Jobs run as Helm hooks before every install and upgrade: `db-init` creates the database and the login, then `migrate` updates the tables. If one fails, the release stops and the old pods keep serving.
+
+## Start it
+
+Needs Docker, kind, kubectl, Helm and make, at least 2 GB of free memory for SQL Server alone, and `patientping` cloned next to this repository, because its images are built from there.
+
+```bash
+git clone https://github.com/FarisOmerbasic/patientping.git
+git clone https://github.com/FarisOmerbasic/patientping-platform.git
+cd patientping-platform
+make kind-up
+```
+
+`make kind-up` creates the cluster, builds and loads the images, and starts SQL Server. SQL Server waits for its password, so make the two Secrets next. The passwords are random and never shown:
+
+```bash
+kubectl create secret generic mssql -n patientping --from-literal=MSSQL_SA_PASSWORD="Aa1$(openssl rand -hex 16)"
+kubectl create secret generic db -n patientping --from-literal=DB_PASSWORD="Aa1$(openssl rand -hex 16)"
+```
+
+Then wait for the database and install the app:
+
+```bash
+kubectl rollout status statefulset/mssql -n patientping --timeout=10m
+make app
+```
+
+The page is on http://127.0.0.1:30080. `kind delete cluster --name pp` removes everything, the data included.
+
+## What's in it
+
+| Where | What |
+|---|---|
+| [`cluster/kind.yaml`](cluster/kind.yaml) | the local cluster: one control plane and two workers |
+| [`charts/patientping/`](charts/patientping/) | the app as a Helm chart. `values.yaml` fits any cluster, `values-kind.yaml` holds what is only for kind |
+| [`mssql/`](mssql/) | SQL Server: a StatefulSet and its Service |
+| [`Makefile`](Makefile) | `kind-up`, `app`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
+| [`ci.yml`](.github/workflows/ci.yml) | the two checks below |
+| [`docs/`](docs/) | the [measurements](docs/results.md) and a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) |
+
+## Checks before a merge
+
+`main` only changes through a pull request with both jobs green:
+
+- **`lint`** reads the files: `helm lint`, `helm template` with both values files, actionlint and gitleaks.
+- **`chart`** makes a kind cluster on the runner, builds the images, installs everything, and asks `/api/patients` through nginx. A wrong port in the nginx config passes `lint` and every probe, and fails here.
+
+## In numbers
+
+Measured, each with its method in [`docs/results.md`](docs/results.md):
+
+| What | Result |
+|---|---|
+| From no cluster to a running app, with SQL Server's image downloaded | 3 min 14 s |
+| A deleted API pod is replaced | in under a second |
+| A release whose pods never get ready | stops at its first new pod, and the old pods keep serving |
+| SQL Server's pod deleted | ready again after 13 s, with its data |
+| SQL Server stopped, then started again | the API is ready again after 27 s, with no restarts |
+| The `chart` job in CI | 2 min 11 s |

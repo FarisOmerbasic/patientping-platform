@@ -45,7 +45,7 @@ jobs:
         run: kubectl rollout status statefulset/mssql -n patientping --timeout=5m
       - run: make app
       - name: Ask the API through web
-        run: curl -fsS --max-time 10 http://127.0.0.1:30080/api/patients
+        run: curl -fsS --max-time 10 --retry 5 --retry-delay 2 --retry-all-errors http://127.0.0.1:30080/api/patients
       - name: Show the pods and events after a failure
         if: failure()
         run: kubectl get pods,events -n patientping

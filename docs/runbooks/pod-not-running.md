@@ -22,7 +22,7 @@ Events are kept for one hour, so read them early.
 |---|---|---|---|
 | `Pending` | `Events:`, `FailedScheduling`, from the scheduler | `0/3 nodes are available: 1 node(s) had untolerated taint(s), 2 Insufficient cpu`, for a request of 100 CPUs | a request that fits on a node, or a bigger node |
 | `ErrImagePull`, `ImagePullBackOff` | `Events:`, `Failed`, from the kubelet | `docker.io/library/busybox:1.99: not found` | a tag that exists |
-| `ContainerCreating` that doesn't end | `Events:`, `FailedMount`, from the kubelet | `configmap "web-nginx" not found` | `helm upgrade --install patientping charts/patientping -n patientping`. The kubelet retries the mount by itself, so the pods don't need a restart |
+| `ContainerCreating` that doesn't end | `Events:`, `FailedMount`, from the kubelet | `configmap "web-nginx" not found` | `make app`. The kubelet retries the mount by itself, so the pods don't need a restart |
 | `Error`, `CrashLoopBackOff` | the crashed container's log, from the app itself | `panic: cannot reach database at mssql:1433`, exit code 2 | what the log names |
 | `OOMKilled`, `CrashLoopBackOff` | `Last State`, `Reason: OOMKilled`, exit code 137. The log says nothing, because SIGKILL leaves no time to write | `tail /dev/zero` with a 16Mi limit | a higher memory limit, or less memory used |
 | `Running`, `0/1` | `Events:`, `Unhealthy`, from the kubelet | `HTTP probe failed with statuscode: 404`, for a probe on `/ready` instead of `/readyz` | the probe's path or port, or what the page checks |
@@ -37,7 +37,7 @@ kubectl debug -it <pod> -n patientping --image=busybox:1.37 --target=api
 It shares the pod's network, so `wget -qO- localhost:8080/healthz` asks the API directly, and `--target` shows the API's processes in `ps`. Everything typed there is recorded in the container's logs, so never type a password. The temporary container stays listed until the pod is replaced.
 
 ## Escalation / rollback
-- The cluster lost or changed something: `helm upgrade --install patientping charts/patientping -n patientping` puts back what Git has, deleted objects included.
+- The cluster lost or changed something: `make app` puts back what Git has, deleted objects included.
 - A new release is broken: `helm history patientping -n patientping` lists the revisions and `helm rollback patientping <revision> -n patientping` goes back to a good one, with every object and value of the release. Then revert the change in Git, because the next `helm upgrade` would roll it out again.
 
 Then check from outside, the way users come in. Good is `200`:
@@ -47,5 +47,6 @@ curl -s -o /dev/null -w '%{http_code}\n' 127.0.0.1:30080/api/patients
 ```
 
 ## Prevention
-- `helm template patientping charts/patientping | kubectl diff -n patientping -f -` compares the chart with the cluster: no output and exit code 0 when they match, exit code 1 when something is missing or different. A deleted ConfigMap breaks nothing at first, because running pods keep the files they mounted. It breaks the next pod that starts, so the diff finds it before users do.
+- `helm template patientping charts/patientping -f charts/patientping/values-kind.yaml | kubectl diff -n patientping -f -` compares the chart with the cluster: no output and exit code 0 when they match, exit code 1 when something is missing or different. A deleted ConfigMap breaks nothing at first, because running pods keep the files they mounted. It breaks the next pod that starts, so the diff finds it before users do.
 - A readiness probe on every Deployment stops a bad release at its first new pod.
+- The CI job `chart` installs the chart on a new kind cluster and asks `/api/patients` through nginx on every pull request, so a wrong address between two healthy services is found before the merge.

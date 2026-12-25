@@ -4,7 +4,7 @@ metadata:
   name: web
   namespace: patientping
 spec:
-  type: NodePort
+  type: {{ .Values.serviceType.web }}
   selector:
     app: web
   ports:

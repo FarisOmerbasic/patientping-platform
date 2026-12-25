@@ -1,6 +1,6 @@
 .PHONY: migrations
 migrations:
-	kubectl create configmap migrations -n patientping --from-file=../patientping/migrations/ --dry-run=client -o yaml > charts/patientping/templates/migrations-configmap.yaml
+	kubectl create configmap migrations -n patientping --from-file=../patientping/migrations/ --dry-run=client -o yaml | kubectl annotate --local -f - helm.sh/hook=pre-install,pre-upgrade helm.sh/hook-weight=0 helm.sh/hook-delete-policy=before-hook-creation -o yaml > charts/patientping/templates/migrations-configmap.yaml
 
 .PHONY: kind-up
 kind-up:
@@ -8,4 +8,15 @@ kind-up:
 	make -C ../patientping build
 	kind load docker-image pp-api:dev pp-web:dev --name pp
 	kubectl apply -f base/namespace.yaml
-	helm upgrade --install patientping charts/patientping --namespace patientping
+	kubectl apply -f mssql/
+
+.PHONY: app
+app:
+	helm upgrade --install patientping charts/patientping --namespace patientping -f charts/patientping/values-kind.yaml --wait
+.PHONY: lint
+lint:
+	helm lint charts/patientping
+	helm template patientping charts/patientping > /dev/null
+	helm template patientping charts/patientping --namespace patientping -f charts/patientping/values-kind.yaml > /dev/null
+	docker run --rm -v "$(CURDIR):/repo" -w /repo rhysd/actionlint:1.7.12
+	docker run --rm -v "$(CURDIR):/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner .

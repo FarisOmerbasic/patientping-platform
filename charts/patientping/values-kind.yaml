@@ -1,0 +1,7 @@
+image:
+  api: pp-api
+  web: pp-web
+serviceType:
+  web: NodePort
+nodePort:
+  web: 30080

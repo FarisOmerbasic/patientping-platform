@@ -1,8 +1,12 @@
 image:
+  api: patientping-api
+  web: patientping-web
   tag: dev
+serviceType:
+  web: ClusterIP
 replicas:
   api: 2
   web: 2
   worker: 1
 nodePort:
-  web: 30080
+  web: 

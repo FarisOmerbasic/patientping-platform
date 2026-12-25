@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: web
-        image: pp-web:{{ .Values.image.tag }}
+        image: {{ .Values.image.web }}:{{ .Values.image.tag }}
         ports:
         - containerPort: 8080
         volumeMounts:

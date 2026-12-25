@@ -1,0 +1,54 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      # The whole history, so that gitleaks in make lint scans every commit, not only the last one.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: make lint
+  chart:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: patientping-platform
+      - uses: actions/checkout@v7
+        with:
+          repository: FarisOmerbasic/patientping
+          path: patientping
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: pp
+          config: patientping-platform/cluster/kind.yaml
+      - run: make kind-up
+      - name: Make the two Secrets
+        run: |
+          kubectl create secret generic mssql -n patientping --from-literal=MSSQL_SA_PASSWORD="Aa1$(openssl rand -hex 16)"
+          kubectl create secret generic db -n patientping --from-literal=DB_PASSWORD="Aa1$(openssl rand -hex 16)"
+      - name: Wait for SQL Server
+        run: kubectl rollout status statefulset/mssql -n patientping --timeout=5m
+      - run: make app
+      - name: Ask the API through web
+        run: curl -fsS --max-time 10 http://127.0.0.1:30080/api/patients
+      - name: Show the pods and events after a failure
+        if: failure()
+        run: kubectl get pods,events -n patientping
+    defaults:
+       run:
+        working-directory: patientping-platform

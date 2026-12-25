@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
       - name: worker
-        image: pp-api:{{ .Values.image.tag }}
+        image: {{ .Values.image.api }}:{{ .Values.image.tag }}
         command: ["/worker"]
         ports:
         - containerPort: 8080

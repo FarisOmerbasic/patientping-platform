@@ -15,6 +15,7 @@ app:
 	helm upgrade --install patientping charts/patientping --namespace patientping -f charts/patientping/values-local.yaml --wait
 .PHONY: lint
 lint:
+	shellcheck scripts/*.sh
 	helm lint charts/patientping
 	helm template patientping charts/patientping > /dev/null
 	helm template patientping charts/patientping --namespace patientping -f charts/patientping/values-kind.yaml > /dev/null

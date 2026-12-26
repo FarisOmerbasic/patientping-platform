@@ -1,7 +1,7 @@
 image:
   api: 586631277130.dkr.ecr.us-east-1.amazonaws.com/patientping-api
   web: 586631277130.dkr.ecr.us-east-1.amazonaws.com/patientping-web
-  tag: sha-cf21adc9ff587a71cb724e00ea7884449935263c
+  tag: sha-fc6bb95a605f356f7040265bcc3f9e2d4578485f
 imagePullSecrets:
   - name: ecr
 serviceType:

@@ -15,6 +15,7 @@ spec:
       labels:
         app: api
     spec:
+      imagePullSecrets: {{ toJson .Values.imagePullSecrets }}
       containers:
       - name: api
         image: {{ .Values.image.api }}:{{ .Values.image.tag }}

@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mssql
+  namespace: argocd
+spec:
+  project: default
+  source: 
+    repoURL: https://github.com/FarisOmerbasic/patientping-platform.git
+    targetRevision: main
+    path: mssql
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: patientping
+  syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true

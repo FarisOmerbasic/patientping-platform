@@ -12,11 +12,16 @@ kind-up:
 
 .PHONY: app
 app:
-	helm upgrade --install patientping charts/patientping --namespace patientping -f charts/patientping/values-kind.yaml --wait
+	helm upgrade --install patientping charts/patientping --namespace patientping -f charts/patientping/values-local.yaml --wait
 .PHONY: lint
 lint:
 	helm lint charts/patientping
 	helm template patientping charts/patientping > /dev/null
 	helm template patientping charts/patientping --namespace patientping -f charts/patientping/values-kind.yaml > /dev/null
+	helm template patientping charts/patientping --namespace patientping -f charts/patientping/values-local.yaml > /dev/null
 	docker run --rm -v "$(CURDIR):/repo" -w /repo rhysd/actionlint:1.7.12
 	docker run --rm -v "$(CURDIR):/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner .
+
+.PHONY: kind-ecr-secret
+kind-ecr-secret:
+	kubectl create secret docker-registry ecr -n patientping --docker-server=586631277130.dkr.ecr.us-east-1.amazonaws.com --docker-username=AWS --docker-password=$$(aws ecr get-login-password --region us-east-1 --profile pp-readonly) --dry-run=client -o yaml | kubectl apply -f -

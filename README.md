@@ -51,14 +51,27 @@ make app
 
 The page is on http://127.0.0.1:30080. `kind delete cluster --name pp` removes everything, the data included.
 
+## Let the cluster follow Git
+
+With [Argo CD](https://argo-cd.readthedocs.io/), nobody runs `make app`: the cluster reads `main` by itself. A merge is the deploy, a revert is the rollback, and a change made by hand is put back.
+
+```bash
+helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 -n argocd --create-namespace --wait --timeout 10m
+make kind-ecr-secret
+kubectl apply -f gitops/
+```
+
+`values-kind.yaml` names the released images in a private Amazon ECR registry, so this part needs an AWS login that may read it. `make kind-ecr-secret` stores a registry password that lasts 12 hours, and is run again when it has expired. The namespace, the two Secrets and Argo CD itself are still made by hand.
+
 ## What's in it
 
 | Where | What |
 |---|---|
 | [`cluster/kind.yaml`](cluster/kind.yaml) | the local cluster: one control plane and two workers |
-| [`charts/patientping/`](charts/patientping/) | the app as a Helm chart. `values.yaml` fits any cluster, `values-kind.yaml` holds what is only for kind |
+| [`charts/patientping/`](charts/patientping/) | the app as a Helm chart. `values.yaml` fits any cluster, `values-kind.yaml` runs the released images from ECR, and `values-local.yaml` runs images built on the machine, which `make app` and CI use |
+| [`gitops/`](gitops/) | two Argo CD Applications, one for the chart and one for SQL Server |
 | [`mssql/`](mssql/) | SQL Server: a StatefulSet and its Service |
-| [`Makefile`](Makefile) | `kind-up`, `app`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
+| [`Makefile`](Makefile) | `kind-up`, `app`, `kind-ecr-secret`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
 | [`ci.yml`](.github/workflows/ci.yml) | the two checks below |
 | [`docs/`](docs/) | the [measurements](docs/results.md) and a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) |
 
@@ -66,7 +79,7 @@ The page is on http://127.0.0.1:30080. `kind delete cluster --name pp` removes e
 
 `main` only changes through a pull request with both jobs green:
 
-- **`lint`** reads the files: `helm lint`, `helm template` with both values files, actionlint and gitleaks.
+- **`lint`** reads the files: `helm lint`, `helm template` with every values file, actionlint and gitleaks.
 - **`chart`** makes a kind cluster on the runner, builds the images, installs everything, and asks `/api/patients` through nginx. A wrong port in the nginx config passes `lint` and every probe, and fails here.
 
 ## In numbers

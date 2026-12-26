@@ -10,3 +10,4 @@ replicas:
   worker: 1
 nodePort:
   web: 
+imagePullSecrets: []

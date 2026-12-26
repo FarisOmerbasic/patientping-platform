@@ -15,6 +15,7 @@ spec:
       labels:
         app: worker
     spec:
+      imagePullSecrets: {{ toJson .Values.imagePullSecrets }}
       containers:
       - name: worker
         image: {{ .Values.image.api }}:{{ .Values.image.tag }}

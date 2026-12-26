@@ -37,8 +37,8 @@ kubectl debug -it <pod> -n patientping --image=busybox:1.37 --target=api
 It shares the pod's network, so `wget -qO- localhost:8080/healthz` asks the API directly, and `--target` shows the API's processes in `ps`. Everything typed there is recorded in the container's logs, so never type a password. The temporary container stays listed until the pod is replaced.
 
 ## Escalation / rollback
-- The cluster lost or changed something: `make app` puts back what Git has, deleted objects included.
-- A new release is broken: `helm history patientping -n patientping` lists the revisions and `helm rollback patientping <revision> -n patientping` goes back to a good one, with every object and value of the release. Then revert the change in Git, because the next `helm upgrade` would roll it out again.
+- The cluster lost or changed something: with Argo CD, it puts back what `main` has within seconds, deleted objects included. Without it, `make app` does the same.
+- A new release is broken: with Argo CD, revert the pull request. Without it, `helm history patientping -n patientping` lists the revisions and `helm rollback patientping <revision> -n patientping` goes back to a good one, with every object and value of the release. Then revert the change in Git, because the next `helm upgrade` would roll it out again.
 
 Then check from outside, the way users come in. Good is `200`:
 

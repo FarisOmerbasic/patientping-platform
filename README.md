@@ -67,6 +67,24 @@ A new version is a pull request too. `scripts/bump-tag.sh sha-<commit>` checks t
 
 `values-kind.yaml` names images in a private Amazon ECR registry, so this part needs an AWS login that may read it. `make kind-ecr-secret` stores a registry password that lasts 12 hours, and is run again when it has expired. The namespace, the two Secrets and Argo CD itself are still made by hand.
 
+## A cluster on AWS
+
+[`infra/`](infra/) makes an EKS cluster with Terraform and takes it away again. It's a VPC with two public subnets in two zones, Kubernetes 1.36 and two `c7i-flex.large` nodes, from the community modules for [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/6.9.0) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/21.31.0). The app doesn't run on it yet.
+
+It needs Terraform, short-lived AWS keys in the terminal, and an S3 bucket for the state, named in `backend.tf`. The role that may use `kubectl` is in `eks.tf`.
+
+```bash
+cd infra
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan
+aws eks update-kubeconfig --name pp-eks --region us-east-1 --profile pp-admin
+```
+
+While it's up, it costs about $0.29 an hour: $0.10 for the control plane, the rest for the nodes. `terraform destroy` has to run in `infra/` too. In a folder without `.tf` files it also ends with `Destroy complete!`, but with `0 destroyed`, and the cluster keeps running.
+
+Why the nodes are in public subnets: [ADR 0001](docs/adr/0001-nodes-in-public-subnets.md).
+
 ## What's in it
 
 | Where | What |
@@ -76,9 +94,10 @@ A new version is a pull request too. `scripts/bump-tag.sh sha-<commit>` checks t
 | [`gitops/`](gitops/) | the Argo CD Applications: one for the chart, one for SQL Server, and `root.yaml`, which manages both |
 | [`mssql/`](mssql/) | SQL Server: a StatefulSet and its Service |
 | [`scripts/bump-tag.sh`](scripts/bump-tag.sh) | changes the image tag for the next pull request |
+| [`infra/`](infra/) | the EKS cluster and its network, in Terraform |
 | [`Makefile`](Makefile) | `kind-up`, `app`, `kind-ecr-secret`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
 | [`ci.yml`](.github/workflows/ci.yml) | the two checks below |
-| [`docs/`](docs/) | the [measurements](docs/results.md) and a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) |
+| [`docs/`](docs/) | the [measurements](docs/results.md), the [decisions](docs/adr/) and a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) |
 
 ## Checks before a merge
 

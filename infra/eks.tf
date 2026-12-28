@@ -13,9 +13,17 @@ module "eks" {
   create_cloudwatch_log_group = false
 
   addons = {
-    vpc-cni    = { before_compute = true }
-    kube-proxy = {}
-    coredns    = {}
+    vpc-cni                = { before_compute = true }
+    kube-proxy             = {}
+    coredns                = {}
+    eks-pod-identity-agent = { before_compute = true }
+    aws-ebs-csi-driver = {
+      pod_identity_association = [{
+        role_arn        = aws_iam_role.ebs_csi.arn
+        service_account = "ebs-csi-controller-sa"
+      }]
+
+    }
   }
 
   eks_managed_node_groups = {

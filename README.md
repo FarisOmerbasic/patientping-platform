@@ -69,7 +69,9 @@ A new version is a pull request too. `scripts/bump-tag.sh sha-<commit>` checks t
 
 ## A cluster on AWS
 
-[`infra/`](infra/) makes an EKS cluster with Terraform and takes it away again. It's a VPC with two public subnets in two zones, Kubernetes 1.36 and two `c7i-flex.large` nodes, from the community modules for [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/6.9.0) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/21.31.0). The app doesn't run on it yet.
+[`infra/`](infra/) makes an EKS cluster with Terraform and takes it away again. It's a VPC with two public subnets in two zones, Kubernetes 1.36 and two `c7i-flex.large` nodes, from the community modules for [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/6.9.0) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/21.31.0).
+
+Terraform also installs Argo CD and one root Application, and stops there. Argo CD brings the rest from [`gitops/eks/`](gitops/eks/): SQL Server on an EBS volume, and the app behind a load balancer.
 
 It needs Terraform, short-lived AWS keys in the terminal, and an S3 bucket for the state, named in `backend.tf`. The role that may use `kubectl` is in `eks.tf`.
 
@@ -81,7 +83,28 @@ terraform apply tfplan
 aws eks update-kubeconfig --name pp-eks --region us-east-1 --profile pp-admin
 ```
 
-While it's up, it costs about $0.29 an hour: $0.10 for the control plane, the rest for the nodes. `terraform destroy` has to run in `infra/` too. In a folder without `.tf` files it also ends with `Destroy complete!`, but with `0 destroyed`, and the cluster keeps running.
+The two Secrets are the only thing made by hand, with the same two lines as in [Start it](#start-it). From `apply` on nothing to the API's first answer through the load balancer, it took 16 min 6 s.
+
+What's different from the local cluster is in `values-eks.yaml` and `gitops/eks/`:
+
+| | kind | EKS |
+|---|---|---|
+| Images from ECR | a pull secret that expires after 12 hours | the nodes' IAM role may read ECR, no password |
+| SQL Server's disk | a folder on the node | an EBS volume, made by the EBS CSI driver, which has its own role through Pod Identity |
+| The page | port 30080 on the laptop | a load balancer, plain HTTP on port 8080 |
+
+The load balancer has no TLS, which is fine only because the cluster lives for an hour and holds test data.
+
+To take it away, first the things the cluster made itself, because Terraform doesn't know them, then the cluster:
+
+```bash
+kubectl delete application root -n argocd
+kubectl delete pvc data-mssql-0 -n patientping
+kubectl get pv   # "No resources found" before the next line
+terraform destroy
+```
+
+While it's up, it costs about $0.32 an hour: $0.10 for the control plane, the rest for the nodes, the load balancer and the disk. `terraform destroy` has to run in `infra/`. In a folder without `.tf` files it also ends with `Destroy complete!`, but with `0 destroyed`, and the cluster keeps running.
 
 Why the nodes are in public subnets: [ADR 0001](docs/adr/0001-nodes-in-public-subnets.md).
 
@@ -90,11 +113,11 @@ Why the nodes are in public subnets: [ADR 0001](docs/adr/0001-nodes-in-public-su
 | Where | What |
 |---|---|
 | [`cluster/kind.yaml`](cluster/kind.yaml) | the local cluster: one control plane and two workers |
-| [`charts/patientping/`](charts/patientping/) | the app as a Helm chart. `values.yaml` fits any cluster, `values-kind.yaml` runs the released images from ECR, and `values-local.yaml` runs images built on the machine, which `make app` and CI use |
-| [`gitops/`](gitops/) | the Argo CD Applications: one for the chart, one for SQL Server, and `root.yaml`, which manages both |
+| [`charts/patientping/`](charts/patientping/) | the app as a Helm chart. `values.yaml` fits any cluster, `values-kind.yaml` and `values-eks.yaml` run the released images from ECR, and `values-local.yaml` runs images built on the machine, which `make app` and CI use |
+| [`gitops/`](gitops/) | the Argo CD Applications: one for the chart, one for SQL Server, and `root.yaml`, which manages both. `eks/` holds the same two for EKS, and its StorageClass |
 | [`mssql/`](mssql/) | SQL Server: a StatefulSet and its Service |
 | [`scripts/bump-tag.sh`](scripts/bump-tag.sh) | changes the image tag for the next pull request |
-| [`infra/`](infra/) | the EKS cluster and its network, in Terraform |
+| [`infra/`](infra/) | the EKS cluster, its network and Argo CD, in Terraform |
 | [`Makefile`](Makefile) | `kind-up`, `app`, `kind-ecr-secret`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
 | [`ci.yml`](.github/workflows/ci.yml) | the two checks below |
 | [`docs/`](docs/) | the [measurements](docs/results.md), the [decisions](docs/adr/) and a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) |

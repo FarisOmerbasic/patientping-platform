@@ -67,6 +67,28 @@ A new version is a pull request too. `scripts/bump-tag.sh sha-<commit>` checks t
 
 `values-kind.yaml` names images in a private Amazon ECR registry, so this part needs an AWS login that may read it. `make kind-ecr-secret` stores a registry password that lasts 12 hours, and is run again when it has expired. The namespace, the two Secrets and Argo CD itself are still made by hand.
 
+## Watch it
+
+On the local cluster, Argo CD also installs [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack): Prometheus, Alertmanager and Grafana. Two Secrets are made by hand before `gitops/root.yaml` is applied, Grafana's login and the address of a Discord webhook, which is read from a file so that it never stands in a command:
+
+```bash
+kubectl create namespace monitoring
+kubectl create secret generic grafana -n monitoring --from-literal=admin-user=admin --from-literal=admin-password="Aa1$(openssl rand -hex 16)"
+kubectl create secret generic discord -n monitoring --from-file=url=<file with the webhook address>
+```
+
+What belongs to PatientPing is in [`monitoring/`](monitoring/):
+
+- **`api.yaml` and `worker.yaml`** tell Prometheus which Services to look at. It finds the pods behind them through Kubernetes, so a new pod needs no change.
+- **`alerts.yaml`** has the two rules from `patientping`, with one difference. `APIDown` asks whether *no* pod answers: `absent(up{job="api"} == 1)`. The original, `up == 0`, stays silent when the API has no pods at all, because then there is no `up`.
+- **`dashboard.yaml`** is made from the JSON file in `patientping`, and Grafana loads it by its label.
+
+```bash
+kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
+```
+
+Grafana is then on http://localhost:3000. The chart's own alert rules are switched off, so Discord only hears about PatientPing.
+
 ## A cluster on AWS
 
 [`infra/`](infra/) makes an EKS cluster with Terraform and takes it away again. It's a VPC with two public subnets in two zones, Kubernetes 1.36 and two `c7i-flex.large` nodes, from the community modules for [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/6.9.0) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/21.31.0).
@@ -114,8 +136,9 @@ Why the nodes are in public subnets: [ADR 0001](docs/adr/0001-nodes-in-public-su
 |---|---|
 | [`cluster/kind.yaml`](cluster/kind.yaml) | the local cluster: one control plane and two workers |
 | [`charts/patientping/`](charts/patientping/) | the app as a Helm chart. `values.yaml` fits any cluster, `values-kind.yaml` and `values-eks.yaml` run the released images from ECR, and `values-local.yaml` runs images built on the machine, which `make app` and CI use |
-| [`gitops/`](gitops/) | the Argo CD Applications: one for the chart, one for SQL Server, and `root.yaml`, which manages both. `eks/` holds the same two for EKS, and its StorageClass |
+| [`gitops/`](gitops/) | the Argo CD Applications: the chart, SQL Server, the monitoring stack and `monitoring/`, and `root.yaml`, which manages them. `eks/` holds the first two for EKS, and its StorageClass |
 | [`mssql/`](mssql/) | SQL Server: a StatefulSet and its Service |
+| [`monitoring/`](monitoring/) | what Prometheus watches, the alert rules, and the Grafana dashboard |
 | [`scripts/bump-tag.sh`](scripts/bump-tag.sh) | changes the image tag for the next pull request |
 | [`infra/`](infra/) | the EKS cluster, its network and Argo CD, in Terraform |
 | [`Makefile`](Makefile) | `kind-up`, `app`, `kind-ecr-secret`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |

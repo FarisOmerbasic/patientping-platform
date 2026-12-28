@@ -1,0 +1,14 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: worker
+  namespace: patientping
+  labels:
+    release: monitoring
+    
+spec:
+  selector:
+    matchLabels:
+      app: worker
+  endpoints:
+    - port: http

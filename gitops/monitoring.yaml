@@ -1,0 +1,59 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+spec:
+  project: default
+  source: 
+    repoURL: https://prometheus-community.github.io/helm-charts
+    targetRevision: 96.11.0
+    chart: kube-prometheus-stack
+    helm:
+      valuesObject:
+        defaultRules:
+          create: false
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        prometheus:
+          prometheusSpec:
+            retention: 2d
+            scrapeInterval: 15s
+            evaluationInterval: 15s
+        grafana:
+          admin:
+            existingSecret: grafana
+            userKey: admin-user
+            passwordKey: admin-password
+        alertmanager:
+          alertmanagerSpec:
+            secrets:
+              - discord
+          config:
+            route:
+              receiver: discord
+              group_by: ['alertname']
+              group_wait: 30s
+              group_interval: 1m
+              repeat_interval: 4h
+              routes: []
+
+            receivers:
+              - name: discord
+                discord_configs:
+                  - webhook_url_file: /etc/alertmanager/secrets/discord/url
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      syncOptions:
+        - ServerSideApply=true

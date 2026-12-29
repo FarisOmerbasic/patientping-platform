@@ -91,7 +91,7 @@ Grafana is then on http://localhost:3000. The chart's own alert rules are switch
 
 ## A cluster on AWS
 
-[`infra/`](infra/) makes an EKS cluster with Terraform and takes it away again. It's a VPC with two public subnets in two zones, Kubernetes 1.36 and two `c7i-flex.large` nodes, from the community modules for [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/6.9.0) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/21.31.0).
+[`infra/`](infra/) makes an EKS cluster with Terraform and takes it away again. It's a VPC with two public subnets in two zones, Kubernetes 1.37 and two `c7i-flex.large` nodes, from the community modules for [VPC](https://registry.terraform.io/modules/terraform-aws-modules/vpc/aws/6.9.0) and [EKS](https://registry.terraform.io/modules/terraform-aws-modules/eks/aws/21.31.0).
 
 Terraform also installs Argo CD and one root Application, and stops there. Argo CD brings the rest from [`gitops/eks/`](gitops/eks/): SQL Server on an EBS volume, and the app behind a load balancer.
 
@@ -163,4 +163,7 @@ Measured, each with its method in [`docs/results.md`](docs/results.md):
 | A release whose pods never get ready | stops at its first new pod, and the old pods keep serving |
 | SQL Server's pod deleted | ready again after 13 s, with its data |
 | SQL Server stopped, then started again | the API is ready again after 27 s, with no restarts |
+| All API pods gone | an alert in Discord after 2 min 7 s |
+| The app on EKS, from nothing to the first answer through a load balancer | 16 min 6 s |
+| EKS upgraded from 1.36 to 1.37 with the app running | the API away for about 53 s, while SQL Server moved to a new node |
 | The `chart` job in CI | 2 min 11 s |

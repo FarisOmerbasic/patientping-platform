@@ -2,7 +2,7 @@ module "eks" {
   source                 = "terraform-aws-modules/eks/aws"
   version                = "21.31.0"
   name                   = "pp-eks"
-  kubernetes_version     = "1.36"
+  kubernetes_version     = "1.37"
   vpc_id                 = module.vpc.vpc_id
   subnet_ids             = module.vpc.public_subnets
   endpoint_public_access = true

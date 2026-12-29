@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: patientping
+spec:
+  selector:
+    matchLabels:
+      app: api
+
+  minAvailable: 1

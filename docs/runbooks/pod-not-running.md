@@ -3,7 +3,7 @@
 - **Alert / trigger:** a page or the API doesn't answer, `kubectl rollout status` doesn't finish, or `kubectl get pods` shows a pod that isn't `1/1 Running`
 - **Severity:** critical when no pod of a Deployment is ready, warning when the old pods still serve
 - **Owner:** Faris
-- **Last tested:** 2026-12-21, on the kind cluster (Kubernetes v1.37.0)
+- **Last tested:** 2026-12-21, and the blocked connection on 2026-12-29, on the kind cluster (Kubernetes v1.37.0)
 
 ## Symptom
 Users get no page at all when every `web` pod is down, or a 502 under `/api/` when every `api` pod is. When only a new release is broken, users notice nothing, because the old pods keep serving.
@@ -14,6 +14,7 @@ Users get no page at all when every `web` pod is down, or a 502 under `/api/` wh
 3. **It ran and died** (`RESTARTS` goes up): `kubectl logs <pod> -n patientping --previous`, then `kubectl describe pod <pod> -n patientping | grep -A 5 'Last State'` for the reason and the exit code. `--previous` is the container before the newest one. While the pod waits for its next try, the newest one is the one that crashed, so plain `kubectl logs` shows it.
 4. **It runs but isn't ready** (`Running`, `0/1`, `RESTARTS` 0): the same `describe ... | tail`. An `Unhealthy` event says what the readiness probe got back.
 5. **All pods are fine:** `kubectl describe endpointslice -n patientping -l kubernetes.io/service-name=api` shows which pods the Service sends traffic to.
+6. **The Service has ready pods too, and users still wait:** `kubectl logs deploy/web -n patientping | grep '\[error\]'` shows how nginx failed. `connection refused` means nothing listens on that port. `timed out ... while connecting` means the connection is blocked on the way: look for a policy with `kubectl get networkpolicy -n patientping`.
 
 Events are kept for one hour, so read them early.
 
@@ -26,6 +27,7 @@ Events are kept for one hour, so read them early.
 | `Error`, `CrashLoopBackOff` | the crashed container's log, from the app itself | `panic: cannot reach database at mssql:1433`, exit code 2 | what the log names |
 | `OOMKilled`, `CrashLoopBackOff` | `Last State`, `Reason: OOMKilled`, exit code 137. The log says nothing, because SIGKILL leaves no time to write | `tail /dev/zero` with a 16Mi limit | a higher memory limit, or less memory used |
 | `Running`, `0/1` | `Events:`, `Unhealthy`, from the kubelet | `HTTP probe failed with statuscode: 404`, for a probe on `/ready` instead of `/readyz` | the probe's path or port, or what the page checks |
+| `1/1 Running`, but `/api/` ends in a `504` after 60 s | nginx's log, `upstream timed out ... while connecting` | the policy `api-metrics` let only the namespace `monitoring` in | `kubectl describe networkpolicy <name> -n patientping` shows who may connect. Save it with `-o yaml`, then delete it, or add `web` through a pull request |
 
 ## Looking inside
 The API's image has no shell, so `kubectl exec ... -- sh` fails with `executable file not found`. `kubectl debug` puts a temporary container with tools next to it, in the same pod:

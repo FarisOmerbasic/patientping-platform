@@ -13,6 +13,11 @@ kind-up:
 .PHONY: app
 app:
 	helm upgrade --install patientping charts/patientping --namespace patientping -f charts/patientping/values-local.yaml --wait
+
+.PHONY: argocd
+argocd: kind-ecr-secret
+	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 -n argocd --create-namespace --wait --timeout 10m
+	kubectl apply -f gitops/root.yaml
 .PHONY: lint
 lint:
 	shellcheck scripts/*.sh

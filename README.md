@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/FarisOmerbasic/patientping-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FarisOmerbasic/patientping-platform/actions/workflows/ci.yml)
 
-[PatientPing](https://github.com/FarisOmerbasic/patientping) on Kubernetes. The app is a Go API and a worker with SQL Server and nginx, and its code and images come from its own repository. This one holds what a cluster needs to run it: a Helm chart, SQL Server with its own disk, a local cluster with kind, and a CI job that installs all of it before a merge.
+[PatientPing](https://github.com/FarisOmerbasic/patientping) on Kubernetes. The app is a Go API and a worker with SQL Server and nginx, and its code and images come from its own repository. This one holds what a cluster needs to run it: a Helm chart, SQL Server with its own disk, Argo CD so that the cluster follows Git, and monitoring with alerts. It runs on a local cluster with kind, and on EKS, made with Terraform for an hour at a time. A CI job installs the app on a new cluster before every merge.
 
 ## How it fits together
 
@@ -56,20 +56,18 @@ The page is on http://127.0.0.1:30080. `kind delete cluster --name pp` removes e
 With [Argo CD](https://argo-cd.readthedocs.io/), nobody runs `make app`: the cluster reads `main` by itself. A merge is the deploy, a revert is the rollback, and a change made by hand is put back.
 
 ```bash
-helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 -n argocd --create-namespace --wait --timeout 10m
-make kind-ecr-secret
-kubectl apply -f gitops/root.yaml
+make argocd
 ```
 
 The root Application creates the others from the files in `gitops/`, so a new one only needs a new file there.
 
 A new version is a pull request too. `scripts/bump-tag.sh sha-<commit>` checks that both images exist in ECR, then writes the tag into `values-kind.yaml`.
 
-`values-kind.yaml` names images in a private Amazon ECR registry, so this part needs an AWS login that may read it. `make kind-ecr-secret` stores a registry password that lasts 12 hours, and is run again when it has expired. The namespace, the two Secrets and Argo CD itself are still made by hand.
+`values-kind.yaml` names images in a private Amazon ECR registry, so this part needs an AWS login that may read it. `make argocd` first stores a registry password (`make kind-ecr-secret`), then installs Argo CD and applies `gitops/root.yaml`. It can run again at any time. The password lasts 12 hours, and `make kind-ecr-secret` renews it. The namespace comes from `make kind-up`, and the two Secrets of the app are still made by hand, before `make argocd`.
 
 ## Watch it
 
-On the local cluster, Argo CD also installs [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack): Prometheus, Alertmanager and Grafana. Two Secrets are made by hand before `gitops/root.yaml` is applied, Grafana's login and the address of a Discord webhook, which is read from a file so that it never stands in a command:
+On the local cluster, Argo CD also installs [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack): Prometheus, Alertmanager and Grafana. Two Secrets are made by hand before `make argocd`, Grafana's login and the address of a Discord webhook, which is read from a file so that it never stands in a command:
 
 ```bash
 kubectl create namespace monitoring
@@ -141,9 +139,9 @@ Why the nodes are in public subnets: [ADR 0001](docs/adr/0001-nodes-in-public-su
 | [`monitoring/`](monitoring/) | what Prometheus watches, the alert rules, and the Grafana dashboard |
 | [`scripts/bump-tag.sh`](scripts/bump-tag.sh) | changes the image tag for the next pull request |
 | [`infra/`](infra/) | the EKS cluster, its network and Argo CD, in Terraform |
-| [`Makefile`](Makefile) | `kind-up`, `app`, `kind-ecr-secret`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
+| [`Makefile`](Makefile) | `kind-up`, `app`, `argocd`, `kind-ecr-secret`, `lint`, and `migrations`, which copies the SQL files from `patientping` into the chart |
 | [`ci.yml`](.github/workflows/ci.yml) | the two checks below |
-| [`docs/`](docs/) | the [measurements](docs/results.md), the [decisions](docs/adr/) and a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) |
+| [`docs/`](docs/) | the [measurements](docs/results.md), the [decisions](docs/adr/), a [runbook for a pod that isn't running](docs/runbooks/pod-not-running.md) and a [postmortem](docs/postmortems/2026-12-29-network-policy-blocks-api.md) |
 
 ## Checks before a merge
 
@@ -159,6 +157,7 @@ Measured, each with its method in [`docs/results.md`](docs/results.md):
 | What | Result |
 |---|---|
 | From no cluster to a running app, with SQL Server's image downloaded | 3 min 14 s |
+| From no cluster to everything from Git: the app, Argo CD, the monitoring | 8 min 30 s |
 | A deleted API pod is replaced | in under a second |
 | A release whose pods never get ready | stops at its first new pod, and the old pods keep serving |
 | SQL Server's pod deleted | ready again after 13 s, with its data |
@@ -167,3 +166,15 @@ Measured, each with its method in [`docs/results.md`](docs/results.md):
 | The app on EKS, from nothing to the first answer through a load balancer | 16 min 6 s |
 | EKS upgraded from 1.36 to 1.37 with the app running | the API away for about 53 s, while SQL Server moved to a new node |
 | The `chart` job in CI | 2 min 11 s |
+
+## Known limits
+
+This is a platform for practice, with test data only. Before it could hold real patients, these would have to change:
+
+- **Plain HTTP.** The load balancer on EKS has no TLS. It needs a domain and a certificate.
+- **Nodes in public subnets.** Only a security group stands between them and the internet. The reasons are in [ADR 0001](docs/adr/0001-nodes-in-public-subnets.md).
+- **The EKS API can be reached from any address.** AWS still checks who is asking, but the address isn't limited.
+- **SQL Server runs in the cluster, as one pod.** There's no tested backup on EKS, and while the pod moves to another node, the API is away for about a minute. A managed database would take over both.
+- **Secrets are made by hand.** They can't be in Git, and nothing brings them into a new cluster yet.
+- **No check from the user's side.** Both alerts look at the API from inside the cluster, so they missed a [blocked connection between nginx and the API](docs/postmortems/2026-12-29-network-policy-blocks-api.md).
+- **Monitoring only on kind.** The cluster on EKS has none.
